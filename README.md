@@ -9,11 +9,11 @@ when a new one appears. It runs on GitHub Actions every 5 minutes, so there is n
 1. Calls the Verhuisdieren JSON API directly (no HTML scraping):
    `https://api.verhuisdieren.nl/api/profile/animals?filters[animalType]=Hond&filters[hideReserved]=false&filters[type]=adopt&page=N`
 2. Keeps dogs whose `race` matches one of the breeds (see [Breed matching](#breed-matching)).
-3. A newly discovered available matching dog (or a previously reserved dog that becomes available) gets a Telegram alert: photo, name,
+3. A newly discovered matching dog, including reserved dogs (or a previously reserved dog that becomes available) gets a Telegram alert: photo, name,
    breed, age, city, reserved status and published date, plus a **View listing** button.
 4. Alerted IDs are added to `state/seen.json`, and the workflow commits the file back to the repo.
 
-Listings come back newest first, 24 per page. Normal runs scan at least the first 3 pages and continue until they pass the previous successful scan with a one-hour overlap. A full reconciliation runs at least daily, after a day-long gap, and while alerts are pending. Reserved listings remain in the API response to track availability changes, but never trigger alerts while reserved. Candidates are rechecked on their listing page before notification.
+Listings come back newest first, 24 per page. Normal runs scan at least the first 3 pages and continue until they pass the previous successful scan with a one-hour overlap. A full reconciliation runs at least daily, after a day-long gap, and while alerts are pending. Reserved listings remain in the API response to track availability changes, and newly discovered reserved dogs also trigger alerts. Candidates are rechecked on their listing page before notification.
 
 ### State: why a JSON file committed to the repo
 
@@ -143,4 +143,4 @@ state/seen.json                    created by the first run
 
 ### Discovery limitations
 
-The API is assumed to return newest listings first; pagination can shift during a scan. The pre-alert page recheck reduces stale alerts but cannot guarantee availability. Older reservation transitions may be detected only during the daily full scan. Child compatibility is not inferred from unverified API fields. The legacy seen ID list is preserved during migration; a reservation change cannot be inferred until its initial status has been observed.
+The API is assumed to return newest listings first; pagination can shift during a scan. The pre-alert page recheck reduces stale alerts but cannot guarantee availability. Older reservation transitions may be detected only during the daily full scan. Family fit is advisory only and never filters alerts. The provisional score uses child compatibility (30%), temperament (20%), energy, age and breed preference (10% each), and alone time, health, training and housing (5% each). Unknown evidence is neutral and explicitly labeled; child compatibility caps the score when unknown or poor. Currently only age and breed are populated automatically; detailed behavioral evidence requires verified listing fields. The legacy seen ID list is preserved during migration; a reservation change cannot be inferred until its initial status has been observed.
