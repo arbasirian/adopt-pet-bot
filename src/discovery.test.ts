@@ -10,9 +10,10 @@ const dog = (id: number, reserved = false, publishedAt = now): Animal => ({
   publishedAt, updatedAt: null, isReserved: reserved, address: null,
 });
 
-test('reserved dogs never alert; previously reserved dogs can alert again', () => {
+test('new reserved dogs alert; previously reserved dogs can alert again', () => {
   const seen = new Set([1]);
   assert.equal(shouldAlert(dog(1, true), seen, {}, new Set()), false);
+  assert.equal(shouldAlert(dog(2, true), seen, {}, new Set()), true);
   assert.equal(shouldAlert(dog(1), seen, {}, new Set()), false);
   assert.equal(shouldAlert(dog(1), seen, { '1': true }, new Set()), true);
   assert.equal(shouldAlert(dog(2), seen, {}, new Set()), true);
