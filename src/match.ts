@@ -10,7 +10,10 @@ const BREED_PATTERNS = [
   'goldenretriever', // Golden Retriever
   'bernersenn', // Berner Sennen, Berner Sennenhond, Bernersenner
   'bennersenn', // "Benner Sennen", a typo seen in a real listing
-  'bernesemountaindog', // Bernese Mountain Dog
+  'bernesemountaindog',
+  'bernesennen',
+  'bernermountaindog',
+  'goldenretriver', // Bernese Mountain Dog
 ];
 
 function normalize(text: string): string {

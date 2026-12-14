@@ -1,5 +1,7 @@
 import { listingUrl, type Animal } from './verhuisdieren.ts';
 
+import { suitability } from './suitability.ts';
+
 export interface TelegramConfig {
   token: string;
   chatId: string;
@@ -23,6 +25,7 @@ function formatDate(iso: string | null): string {
 export function formatCaption(animal: Animal): string {
   const field = (label: string, value: string | null | undefined) =>
     `<b>${label}:</b> ${escapeHtml(value || 'unknown')}`;
+  const fit = suitability(animal);
   return [
     '🐶 <b>New dog found!</b>',
     '',
@@ -32,6 +35,10 @@ export function formatCaption(animal: Animal): string {
     field('City', animal.address?.city),
     field('Reserved', animal.isReserved ? 'Yes' : 'No'),
     field('Published', formatDate(animal.publishedAt)),
+    field('Family fit (provisional)', fit.score + '/10'),
+    field('Evidence coverage', fit.confidence + '%'),
+    field('Needs verification', fit.unknown.join(', ')),
+    field('Child compatibility', fit.criteria.children === 'unknown' ? 'Not confirmed — ask before visiting' : fit.criteria.children),
   ].join('\n');
 }
 

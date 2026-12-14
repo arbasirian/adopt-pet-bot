@@ -1,100 +1,108 @@
-import { fetchAnimals, listingUrl, type Animal } from './verhuisdieren.ts';
+import { fetchPage, listingUrl, type Animal, type AnimalsPage } from './verhuisdieren.ts';
 import { isWantedBreed } from './match.ts';
-import { loadState, saveState } from './state.ts';
+import { loadState, saveState, type State } from './state.ts';
 import { sendDogAlert, sendText, type TelegramConfig } from './telegram.ts';
+import { scanDogs, shouldAlert, needsFullScan } from './discovery.ts';
 
 const STATE_FILE = process.env.STATE_FILE || 'state/seen.json';
-const DRY_RUN = process.env.DRY_RUN === '1' || process.env.DRY_RUN === 'true';
-// Listings are sorted newest first (24 per page). Regular runs only need the first
-// few pages; the baseline scans everything so no existing dog is ever alerted on.
-const PAGES_PER_RUN = Number(process.env.PAGES_PER_RUN) || 3;
-const BASELINE_MAX_PAGES = 200;
+const DRY_RUN = ['1', 'true'].includes(process.env.DRY_RUN || '');
+const configuredPages = Number(process.env.PAGES_PER_RUN || 3);
+const PAGES_PER_RUN = Number.isSafeInteger(configuredPages) && configuredPages > 0 ? Math.min(configuredPages, 200) : 3;
 
 function telegramConfig(): TelegramConfig | null {
   if (DRY_RUN) return null;
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
-  if (!token || !chatId) {
-    throw new Error(
-      'TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be set (GitHub Actions secrets). ' +
-        'Use DRY_RUN=1 to run without Telegram.',
-    );
-  }
+  if (!token || !chatId) throw new Error('Telegram secrets missing');
   return { token, chatId };
-}
-
-function describe(animal: Animal): string {
-  return `#${animal.id} ${animal.name} (${animal.race}, ${animal.address?.city ?? '?'}) ${listingUrl(animal)}`;
 }
 
 async function main(): Promise<number> {
   const telegram = telegramConfig();
-  const state = await loadState(STATE_FILE);
-  const isBaseline = state === null;
-
-  let animals: Animal[];
+  const existing = await loadState(STATE_FILE);
+  const startedAt = new Date().toISOString();
+  const state: State = existing ?? { initializedAt: startedAt, seenIds: [] };
+  const full = !existing || needsFullScan(state, Date.parse(startedAt));
+  const read = async (page: number): Promise<AnimalsPage> => {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return fetchPage(page);
+  };
+  let scan: Awaited<ReturnType<typeof scanDogs>>;
   try {
-    animals = await fetchAnimals(isBaseline ? BASELINE_MAX_PAGES : PAGES_PER_RUN);
+    scan = await scanDogs(read, PAGES_PER_RUN, full, state.lastSuccessfulCheck);
   } catch (err) {
-    // Transient API problem: leave state untouched and try again on the next run.
-    // Exit 0 so a flaky API doesn't produce a failed-workflow email every 5 minutes.
-    console.log(`::warning::Verhuisdieren API unavailable, skipping this run: ${String(err)}`);
-    return 0;
-  }
-
-  const matches = animals.filter((a) => isWantedBreed(a.race));
-  console.log(`Fetched ${animals.length} dogs, ${matches.length} matching breed.`);
-
-  if (isBaseline) {
-    const now = new Date().toISOString();
-    await saveState(STATE_FILE, { initializedAt: now, seenIds: matches.map((a) => a.id) });
-    console.log(`Baseline created with ${matches.length} existing matching dogs (no alerts sent):`);
-    matches.forEach((a) => console.log(`  ${describe(a)}`));
-    if (telegram) {
-      await sendText(
-        telegram,
-        `✅ <b>adopt-pet-bot is running</b>\n\nTracking ${matches.length} existing Golden Retriever / ` +
-          `Berner Sennen listings as a baseline. You'll get a message when a new one appears.`,
-      );
+    console.error('::warning::Discovery failed: ' + String(err));
+    if (existing && !DRY_RUN) {
+      state.consecutiveFailures = (state.consecutiveFailures ?? 0) + 1;
+      await saveState(STATE_FILE, state);
+      if (telegram && state.consecutiveFailures === 3) {
+        await sendText(telegram, '⚠️ Dog search has failed three consecutive times. Check GitHub Actions.');
+      }
     }
-    return 0;
+    return 1;
   }
-
+  const matches = [...scan.dogs.values()].filter(({ animal }) => isWantedBreed(animal.race));
+  console.log('Fetched ' + scan.dogs.size + ' dogs, ' + matches.length + ' matching breed.');
   const seen = new Set(state.seenIds);
-  // Oldest first so alerts arrive in publication order.
-  const fresh = matches.filter((a) => !seen.has(a.id)).reverse();
-  if (fresh.length === 0) {
-    console.log('No new matching dogs.');
+  const pending = new Set(state.pendingIds ?? []);
+  const status = { ...state.reservationStatus };
+  if (!existing) {
+    for (const { animal } of matches) {
+      seen.add(animal.id);
+      status[animal.id] = animal.isReserved;
+    }
+  } else {
+    // Capture candidates before updating previous reservation status.
+    for (const { animal } of matches) {
+      if (shouldAlert(animal, seen, status, pending)) pending.add(animal.id);
+      status[animal.id] = animal.isReserved;
+    }
+  }
+  const persist = async () => {
+    if (!DRY_RUN) await saveState(STATE_FILE, { ...state, seenIds: [...seen], pendingIds: [...pending], reservationStatus: status });
+  };
+  state.lastSuccessfulCheck = startedAt;
+  if (scan.complete) state.lastFullScan = startedAt;
+  state.consecutiveFailures = 0;
+  // Save candidates first so interrupted or failed notifications can be retried.
+  await persist();
+  if (!existing) {
+    if (telegram) await sendText(telegram, '✅ <b>adopt-pet-bot is running</b>\nTracking ' + matches.length + ' existing matching dogs.');
     return 0;
   }
-
-  let failed = 0;
-  for (const animal of fresh) {
+  let failures = 0;
+  for (const { animal, page } of matches.reverse()) {
+    if (!pending.has(animal.id)) continue;
     if (!telegram) {
-      console.log(`[dry run] Would alert: ${describe(animal)}`);
+      console.log('[dry run] Would recheck and alert: ' + listingUrl(animal));
       continue;
     }
     try {
-      await sendDogAlert(telegram, animal);
-      // Mark as seen only after a successful send, so failed alerts are retried.
-      seen.add(animal.id);
-      console.log(`Alert sent: ${describe(animal)}`);
+      // Re-read the listing's page immediately before sending. If it moved or
+      // disappeared, leave it pending for a subsequent complete scan.
+      const fresh = (await read(page)).animals.find(a => a.id === animal.id);
+      if (!fresh) continue;
+      status[fresh.id] = fresh.isReserved;
+      if (!isWantedBreed(fresh.race)) {
+        pending.delete(fresh.id);
+        await persist();
+        continue;
+      }
+      await sendDogAlert(telegram, fresh);
+      seen.add(fresh.id);
+      pending.delete(fresh.id);
+      await persist();
     } catch (err) {
-      failed++;
-      console.log(`::error::Failed to send alert for #${animal.id}: ${String(err)}`);
+      failures++;
+      console.error('::error::Alert failed for #' + animal.id + ': ' + String(err));
     }
   }
-
-  if (!DRY_RUN) {
-    await saveState(STATE_FILE, { ...state, seenIds: [...seen] });
-  }
-  return failed > 0 ? 1 : 0;
+  // An absent pending dog may have been withdrawn. Retain its pending status
+  // for future reconciliation rather than silently marking it notified.
+  return failures ? 1 : 0;
 }
 
-main().then(
-  (code) => process.exit(code),
-  (err) => {
-    console.error(`::error::${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
-  },
-);
+main().then(code => process.exit(code), err => {
+  console.error('::error::' + String(err));
+  process.exit(1);
+});
