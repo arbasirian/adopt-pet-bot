@@ -1,6 +1,7 @@
 {
   "initializedAt": "2026-10-05T09:53:04.923Z",
   "seenIds": [
+    161462,
     248017,
     248926,
     249272,
@@ -32,5 +33,18 @@
     258403,
     258679,
     258686
-  ]
+  ],
+  "lastSuccessfulCheck": "2026-12-14T14:41:35.623Z",
+  "lastFullScan": "2026-12-14T14:41:35.623Z",
+  "consecutiveFailures": 0,
+  "pendingIds": [],
+  "reservationStatus": {
+    "161462": false,
+    "253499": true,
+    "256365": false,
+    "258209": false,
+    "258262": false,
+    "258679": true,
+    "258686": true
+  }
 }
