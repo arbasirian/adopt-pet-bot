@@ -9,17 +9,16 @@ when a new one appears. It runs on GitHub Actions every 5 minutes, so there is n
 1. Calls the Verhuisdieren JSON API directly (no HTML scraping):
    `https://api.verhuisdieren.nl/api/profile/animals?filters[animalType]=Hond&filters[hideReserved]=false&filters[type]=adopt&page=N`
 2. Keeps dogs whose `race` matches one of the breeds (see [Breed matching](#breed-matching)).
-3. Any matching dog whose `id` is not in `state/seen.json` gets a Telegram alert: photo, name,
+3. A newly discovered available matching dog (or a previously reserved dog that becomes available) gets a Telegram alert: photo, name,
    breed, age, city, reserved status and published date, plus a **View listing** button.
 4. Alerted IDs are added to `state/seen.json`, and the workflow commits the file back to the repo.
 
-Listings come back newest first, 24 per page. A normal run checks the first 3 pages (72 dogs,
-about 2 to 3 days of new listings), which is far more than ever appears in 5 minutes.
+Listings come back newest first, 24 per page. Normal runs scan at least the first 3 pages and continue until they pass the previous successful scan with a one-hour overlap. A full reconciliation runs at least daily, after a day-long gap, and while alerts are pending. Reserved listings remain in the API response to track availability changes, but never trigger alerts while reserved. Candidates are rechecked on their listing page before notification.
 
 ### State: why a JSON file committed to the repo
 
 The seen IDs live in `state/seen.json` in this repository. After each run, the workflow commits
-the file, but only if it changed. That means a commit only happens when a new matching dog shows up.
+the file, but only if it changed. That means checkpoints and status changes are also committed, so normal successful runs now produce state commits.
 
 I chose this over the alternatives because:
 
@@ -35,9 +34,7 @@ Safety measures:
 - **First run = baseline.** When `state/seen.json` doesn't exist, the bot scans **all** pages and
   records every matching dog that is currently listed **without alerting on them**. It sends one
   "bot is running" message so you know Telegram works. After that, only dogs listed later trigger alerts.
-- **API/network failures don't touch state.** Each request has a timeout and 3 attempts. If the API
-  still fails, or returns something unexpected, the run logs a warning and exits without changing
-  anything. A broken response is never read as "no dogs listed".
+- **API/network failures don't touch state.** Each request has a timeout and 3 attempts. If the API still fails or returns something unexpected, the run fails without advancing the discovery checkpoint. Consecutive failures are recorded and the third triggers a Telegram warning. A broken response is never read as "no dogs listed".
 - **A corrupt state file stops the bot** with an error. It does not re-baseline or resend everything.
 - **An ID is marked as seen only after Telegram accepts the message.** A failed send is retried on the
   next run, and alerts that went through in the same run are still saved, because the commit step uses `if: always()`.
@@ -105,8 +102,7 @@ covered by `src/match.test.ts`.
 - In public repos, GitHub **disables scheduled workflows after 60 days with no repository
   activity**. The bot's own commits count as activity, but if no new dogs appear for 2 months,
   GitHub emails you. Click "Enable workflow" in the Actions tab, or push any commit.
-- If the API is down, the run logs a warning and still shows as successful, so you don't get a
-  failure email every 5 minutes. A Telegram failure or a bad configuration makes the run fail.
+- If the API is down, the run fails visibly and preserves the previous successful checkpoint. A Telegram failure or a bad configuration makes the run fail.
 
 ## Local development
 
@@ -117,7 +113,7 @@ directly. TypeScript is only a dev dependency, used for type checking.
 npm install            # dev tools only (typescript, @types/node)
 npm run typecheck      # tsc, no emit
 npm test               # breed-matching tests
-npm run dry-run        # real API, prints alerts instead of sending, never writes state after baseline
+npm run dry-run        # real API, prints alerts instead of sending, never writes state
 ```
 
 Environment variables:
@@ -128,10 +124,9 @@ Environment variables:
 | `TELEGRAM_CHAT_ID`   | required           | Where alerts go (GitHub secret)                 |
 | `DRY_RUN`            | off                | `1` = don't need or use Telegram; log instead   |
 | `STATE_FILE`         | `state/seen.json`  | Use a different path, e.g. for local testing    |
-| `PAGES_PER_RUN`      | `3`                | API pages checked on normal (non-baseline) runs |
+| `PAGES_PER_RUN`      | `3`                | Minimum API pages checked on normal runs |
 
-> Note: a local dry run with no state file creates `state/seen.json`. Delete it before you push,
-> so the first GitHub run creates the real baseline. Or use `STATE_FILE=/tmp/seen.json npm run dry-run`.
+> Note: dry runs never save state or send Telegram messages.
 
 ## Project layout
 
@@ -145,3 +140,7 @@ src/state.ts                       load/save state/seen.json
 src/get-chat-id.ts                 helper: list chat IDs via getUpdates
 state/seen.json                    created by the first run
 ```
+
+### Discovery limitations
+
+The API is assumed to return newest listings first; pagination can shift during a scan. The pre-alert page recheck reduces stale alerts but cannot guarantee availability. Older reservation transitions may be detected only during the daily full scan. Child compatibility is not inferred from unverified API fields. The legacy seen ID list is preserved during migration; a reservation change cannot be inferred until its initial status has been observed.
