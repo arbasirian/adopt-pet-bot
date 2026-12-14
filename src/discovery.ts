@@ -17,7 +17,7 @@ export function shouldAlert(
   status: Readonly<Record<string, boolean>>,
   pending: ReadonlySet<number>,
 ): boolean {
-  return !animal.isReserved && (!seen.has(animal.id) || status[animal.id] === true || pending.has(animal.id));
+  return !seen.has(animal.id) || (status[animal.id] === true && !animal.isReserved) || pending.has(animal.id);
 }
 
 export async function scanDogs(
