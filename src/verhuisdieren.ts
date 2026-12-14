@@ -17,7 +17,7 @@ export interface Animal {
   address: { city: string | null } | null;
 }
 
-interface AnimalsPage {
+export interface AnimalsPage {
   animals: Animal[];
   lastPage: number;
 }
@@ -38,12 +38,12 @@ function pageUrl(page: number): string {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function fetchPage(page: number): Promise<AnimalsPage> {
+export async function fetchPage(page: number): Promise<AnimalsPage> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
       const res = await fetch(pageUrl(page), {
-        headers: { Accept: 'application/json', 'User-Agent': 'adopt-pet-bot (personal alert bot)' },
+        headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', 'User-Agent': 'adopt-pet-bot (personal alert bot)' },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
@@ -59,15 +59,16 @@ async function fetchPage(page: number): Promise<AnimalsPage> {
 
 // Validate the shape strictly: a malformed response must abort the run rather than
 // be mistaken for "no dogs listed".
-function parsePage(body: unknown): AnimalsPage {
+export function parsePage(body: unknown): AnimalsPage {
   if (typeof body !== 'object' || body === null) throw new Error('Response is not a JSON object');
   const { data, meta } = body as { data?: unknown; meta?: { last_page?: unknown } };
   if (!Array.isArray(data)) throw new Error('Response has no "data" array');
   const animals = data.filter(
-    (a): a is Animal => typeof a?.id === 'number' && typeof a?.slug === 'string',
+    (a): a is Animal => Number.isSafeInteger(a?.id) && typeof a?.slug === 'string' && typeof a?.isReserved === 'boolean' && (a?.race === null || typeof a?.race === 'string'),
   );
   if (animals.length !== data.length) throw new Error('Response contains animals without id/slug');
-  const lastPage = typeof meta?.last_page === 'number' ? meta.last_page : 1;
+  const lastPage = meta?.last_page;
+  if (typeof lastPage !== 'number' || !Number.isSafeInteger(lastPage) || lastPage < 1) throw new Error('Invalid pagination metadata');
   return { animals, lastPage };
 }
 
