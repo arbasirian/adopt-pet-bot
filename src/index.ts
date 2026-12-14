@@ -54,8 +54,7 @@ async function main(): Promise<number> {
   } else {
     // Capture candidates before updating previous reservation status.
     for (const { animal } of matches) {
-      if (animal.isReserved) pending.delete(animal.id);
-      else if (shouldAlert(animal, seen, status, pending)) pending.add(animal.id);
+      if (shouldAlert(animal, seen, status, pending)) pending.add(animal.id);
       status[animal.id] = animal.isReserved;
     }
   }
@@ -73,7 +72,7 @@ async function main(): Promise<number> {
   }
   let failures = 0;
   for (const { animal, page } of matches.reverse()) {
-    if (!pending.has(animal.id) || animal.isReserved) continue;
+    if (!pending.has(animal.id)) continue;
     if (!telegram) {
       console.log('[dry run] Would recheck and alert: ' + listingUrl(animal));
       continue;
@@ -84,7 +83,7 @@ async function main(): Promise<number> {
       const fresh = (await read(page)).animals.find(a => a.id === animal.id);
       if (!fresh) continue;
       status[fresh.id] = fresh.isReserved;
-      if (fresh.isReserved || !isWantedBreed(fresh.race)) {
+      if (!isWantedBreed(fresh.race)) {
         pending.delete(fresh.id);
         await persist();
         continue;
