@@ -32,9 +32,10 @@
     258262,
     258403,
     258679,
-    258686
+    258686,
+    259749
   ],
-  "lastSuccessfulCheck": "2026-12-22T11:51:25.963Z",
+  "lastSuccessfulCheck": "2026-12-22T18:26:12.458Z",
   "lastFullScan": "2026-12-21T23:44:43.576Z",
   "consecutiveFailures": 0,
   "pendingIds": [],
@@ -46,6 +47,7 @@
     "258209": false,
     "258262": false,
     "258679": true,
-    "258686": true
+    "258686": true,
+    "259749": false
   }
 }
