@@ -39,12 +39,12 @@
     259861,
     259886
   ],
-  "lastSuccessfulCheck": "2026-12-26T13:55:58.852Z",
-  "lastFullScan": "2026-12-25T15:43:49.873Z",
+  "lastSuccessfulCheck": "2026-12-26T18:39:17.624Z",
+  "lastFullScan": "2026-12-26T18:39:17.624Z",
   "consecutiveFailures": 0,
   "pendingIds": [],
   "reservationStatus": {
-    "161462": false,
+    "161462": true,
     "253499": true,
     "255248": false,
     "256365": false,
